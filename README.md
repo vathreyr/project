@@ -34,27 +34,38 @@ python3 -m venv .venv && .venv/bin/pip install numpy matplotlib
 cd project && ../.venv/bin/python run_experiments.py
 ```
 
-## What the results show (simulation)
-- The throughput-optimal speculation length falls from γ≈4 at batch 1 to γ=1
-  once the batch is large — no single static γ is best across load.
-- The adaptive controller tracks the per-step oracle and beats every static
-  setting across the load sweep on both throughput and goodput.
-- Under within-generation acceptance drift, the controller lowers γ as
-  acceptance decays, beating static-γ baselines.
+## Final results (see `reports/final_report.pdf`)
 
-## What the hardware study shows (measured on a PSC V100)
-See `results_hw/FINDINGS.md` (auto-generated from the measured CSVs).
-- Cost model **calibrated** on real decode microbenchmarks: `t_mem≈22.9 ms`,
-  `t_flop≈0.145 ms/tok` (R²≈0.94) → V100 decode is **memory-bound**, the regime
-  the project assumes.
-- Speculation is **load-dependent**: n-gram gives ~+20% throughput at batch 1
-  but −5% at batch 64; the throughput-optimal γ **falls from 4 to 1** as batch
-  grows — no single static γ is best across load.
-- The **adaptive** controller has the **lowest worst-case throughput shortfall**
-  of any fixed policy across the load sweep.
+**Simulation (5 seeds).** The throughput-optimal static gamma falls from 4 at
+batch 1 to 1 at batch 64. Under the Poisson goodput sweep the adaptive
+controller matches static gamma 1 and the oracle within noise and beats the
+longer static settings. It does not beat a well-chosen gamma 1.
 
-## Remaining / stretch
-- EAGLE (trained drafter) for higher acceptance → wider adaptive advantage.
-- Tier-2 online per-step γ (vLLM proposer patch); cost model that captures
-  per-spec-step overhead (so it turns speculation off at high batch).
-- Server-based Poisson/ShareGPT arrival sweep for req/s goodput under a TPOT SLO.
+**A100, Qwen3-8B, vLLM 0.11.0, CUDA graphs, Alpaca prompts** (`hw/final_runs.py`,
+`analysis_final.py`, data in `results_final/`):
+- EAGLE-3 gain over no-spec: +62% at batch 1, +5% at batch 64.
+  n-gram: +14% at batch 1, -16% at batch 64.
+- Held-out evaluation (fit on prompt split A, scored on disjoint split B),
+  worst-case shortfall vs per-load optimum: n-gram, every static policy
+  10-17%, adaptive policies 2.0-2.8%. EAGLE-3: static gamma 2 and the
+  cost-model controller 1.5%.
+- Ablation: the pure roofline controller fails because it omits per-step
+  speculation overhead. A 2-parameter overhead term fit on split A fixes it.
+
+**V100, Qwen2.5-7B, n-gram** (`hw/step1-6`, `results_hw/`): calibration confirms
+memory-bound decode; n-gram +20% at batch 1, -5% at batch 64.
+
+**Superseded:** the pre-midterm A100 notebook (`psd_hw.py`,
+`colab_feedback_cell.py`) ran in eager mode on 6 synthetic prompts and scored
+the feedback learner on its own training grid. Its numbers are not used.
+
+## Reproduce the A100 study
+```bash
+pip install vllm==0.11.0 transformers==4.57.1
+python hw/final_runs.py all          # calibration, grids, serving sweep (~1.5 h on A100-40GB)
+python analysis_final.py             # tables + figures into results_final/
+```
+
+## Remaining work
+- Per-step gamma inside the vLLM proposer (Tier 2 in `vllm_integration.py`).
+- Direct SmartSpec comparison on the same traces.

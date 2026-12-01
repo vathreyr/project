@@ -130,7 +130,7 @@ for i, raw in enumerate(parse_slides(open(MD).read())):
             img_top = Inches(1.7)
         n = len(imgs)
         if n == 1:
-            w = 8.6; x = Inches((13.333 - w)/2)
+            w = 8.6 if has_txt else 11.0; x = Inches((13.333 - w)/2)
             slide.shapes.add_picture(imgs[0], x, img_top, width=Inches(w))
         else:
             w, gap = 6.2, 0.3

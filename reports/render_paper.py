@@ -22,7 +22,9 @@ code { font-family:'Courier New',monospace; font-size:9pt; background:#f3f3f3; p
 pre { font-family:'Courier New',monospace; font-size:8.5pt; background:#f6f6f6; border:1px solid #e3e3e3; padding:.6em; overflow-x:auto; }
 table { border-collapse:collapse; margin:.4em auto 1.0em; font-size:9.5pt; page-break-inside:avoid; }
 th,td { border:1px solid #999; padding:3px 8px; text-align:center; }
-p.cap { text-align:center; font-size:9.5pt; font-style:italic; margin:.2em 0 .4em; }
+p.cap { text-align:center; font-size:9.5pt; font-style:italic; margin:.2em 0 .4em; page-break-after:avoid; break-after:avoid; }
+figure { page-break-inside:avoid; break-inside:avoid; }
+figure img { max-width:80% !important; }
 figure { text-align:center; margin:1.0em 0; }
 figure img { max-width:88%; border:1px solid #ccc; }
 figcaption { font-size:9.5pt; font-style:italic; text-align:center; margin-top:.3em; padding:0 1.2em; }
