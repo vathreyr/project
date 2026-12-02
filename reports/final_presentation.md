@@ -76,12 +76,13 @@ n-gram: no fixed setting works, including turning speculation off at 10.1 percen
 
 ---
 
-## Inferred overhead is stable across splits
+## How robust is the overhead result?
 
-- EAGLE-3: 1.6 + 2.4·γ ms (split A), 1.9 + 2.2·γ ms (split B)
-- n-gram: 6.3 + 3.9·γ ms (A), 6.9 + 3.0·γ ms (B)
-- n-gram's fixed term alone is ~45% of a 14 ms decode step, so it cannot pay off at large batch
-- Inferred from throughput; we did not time drafter, proposer and synchronization separately
+- Stable across splits: EAGLE-3 1.6 + 2.4·γ / 1.9 + 2.2·γ ms; n-gram 6.3 + 3.9·γ / 6.9 + 3.0·γ ms
+- Bootstrap (2,000 resamples of runs): overhead beats no-overhead in 100% / 100% / 100% / 91% of cases; exact shortfall values are noisy (2 runs per cell)
+- Fit on batch ≤ 16, n-gram controller picks perfectly at batch 32–64 (0.0% vs 15.7%)
+- V100: constant term fails (overhead grows with batch); a batch-scaled term fixes it (5.9% vs 14.0% best fixed), exploratory
+- Inferred from throughput; drafter, proposer and synchronization not timed separately
 
 ---
 

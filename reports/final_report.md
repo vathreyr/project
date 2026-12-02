@@ -3,7 +3,7 @@
 
 ## Abstract
 
-Speculative decoding lets a cheap drafter propose γ tokens that the target model verifies in one pass. vLLM fixes γ at startup, although the best value depends on load. We study how to choose γ with a roofline cost model, a discrete-event simulator, and measurements of n-gram and EAGLE-3 drafting in vLLM 0.11.0 on an A100 (Qwen3-8B) and a V100 (Qwen2.5-7B). Our main finding is about *why* a roofline controller picks γ badly. It ignores the fixed per-step cost of speculating. Adding a two-parameter overhead term, inferred from measured throughput on one prompt split, cuts the bias-corrected controller's held-out worst-case throughput shortfall from 15.7% to 1.5% (n-gram) and from 8.6% to 1.7% (EAGLE-3); with the splits swapped, from 16.6% to 3.7% and from 10.0% to 2.9%. Replacing the acceptance model instead changes almost nothing. On the A100 with CUDA graphs, EAGLE-3 gains 62% at batch 1 and 5% at batch 64, and n-gram goes from +14% to −16%, so for n-gram every fixed setting is at least 10% short at some load. In a Poisson serving sweep, no-spec meets no TPOT SLO of 14 ms or tighter, and the goodput-optimal γ depends on both load and SLO. A model-free feedback learner is unreliable at this sample size. We also correct our own earlier A100 numbers, which eager-mode execution and synthetic prompts had inflated.
+Speculative decoding lets a cheap drafter propose γ tokens that the target model verifies in one pass. vLLM fixes γ at startup, although the best value depends on load. We study how to choose γ with a roofline cost model, a discrete-event simulator, and measurements of n-gram and EAGLE-3 drafting in vLLM 0.11.0 on an A100 (Qwen3-8B) and a V100 (Qwen2.5-7B). Our main finding is about *why* a roofline controller picks γ badly. It ignores the fixed per-step cost of speculating. Adding a two-parameter overhead term, inferred from measured throughput on one prompt split, cuts the bias-corrected controller's held-out worst-case throughput shortfall from 15.7% to 1.5% (n-gram) and from 8.6% to 1.7% (EAGLE-3); with the splits swapped, from 16.6% to 3.7% and from 10.0% to 2.9%. The improvement appears in at least 91% of 2,000 bootstrap resamples, though the exact shortfall values are noisy, and on a V100 the overhead also grows with batch size. Replacing the acceptance model instead changes almost nothing. On the A100 with CUDA graphs, EAGLE-3 gains 62% at batch 1 and 5% at batch 64, and n-gram goes from +14% to −16%, so for n-gram every fixed setting is at least 10% short at some load. In a Poisson serving sweep, no-spec meets no TPOT SLO of 14 ms or tighter, and the goodput-optimal γ depends on both load and SLO. A model-free feedback learner is unreliable at this sample size. We also correct our own earlier A100 numbers, which eager-mode execution and synthetic prompts had inflated.
 
 ## 1 Introduction
 
@@ -72,12 +72,7 @@ def best_gamma(B, E, t_macro, gammas):
     return max(gammas, key=lambda g: E[g] / t_macro(B, g))
 ```
 
-**Calibration** differences two generation lengths at each batch to cancel prefill and per-call overhead, then fits `t_mem`, `t_flop`:
-
-```python
-step[B] = (T(B, 288 tokens) - T(B, 32 tokens)) / 256      # best of 3 each
-t_flop, t_mem = np.polyfit(batches, step, 1)
-```
+**Calibration** differences two plain-decode generation lengths (32 and 288 tokens) at each batch size to cancel prefill and per-call cost, then fits `t_mem` and `t_flop` by least squares.
 
 **Overhead inference** (fit split only):
 
@@ -99,7 +94,7 @@ The A100 study uses an A100-SXM4-40GB (Colab), Qwen3-8B, n-gram (prompt lookup 2
 
 ### 5.2 Simulation
 
-In the cost model, the throughput-optimal static γ falls from 4 at batch 1–4 to 1 at batch 64. Under Poisson load every policy is equal below saturation. From the knee (λ = 20 req/s) on, the adaptive controller, static γ = 1 and the oracle are within noise (5.9 ± 0.4 req/s at λ = 20), ahead of γ = 2 (5.3), γ = 4 (2.8) and no speculation (3.0). Online acceptance tracking under drift lowered the mean γ (1.21 to 1.02) without a measurable goodput gain. In simulation, adaptation avoids over-speculation but does not beat a well-chosen γ = 1.
+In the simulator the throughput-optimal static γ falls from 4 at batch 1 to 1 at batch 64. Under Poisson load the adaptive controller, static γ = 1 and the oracle are within noise past the knee (5.9 ± 0.4 req/s at λ = 20), ahead of γ ≥ 2 and no speculation; adaptation avoids over-speculation but does not beat a well-chosen γ = 1.
 
 ### 5.3 Where speculation helps (RQ1)
 
@@ -162,9 +157,15 @@ Table 2 and Figure 2 change one component of the controller at a time. Swapping 
 
 The inferred terms are stable across splits: `c0 + c1·γ` = 1.6 + 2.4γ ms (A) and 1.9 + 2.2γ ms (B) for EAGLE-3, and 6.3 + 3.9γ ms (A) and 6.9 + 3.0γ ms (B) for n-gram. Against a 14 ms decode step, the n-gram fixed term alone is 45%, which is why n-gram cannot pay off at large batch even though its acceptance (≈0.6 for the first token) is respectable. We attribute this cost to speculation as a whole. Plausible contributors are EAGLE-3's drafter forward passes and, for n-gram, CPU-side proposal and host-device synchronization, but we did not time them separately. The midterm V100 study had already noted that the roofline controller "never predicts speculation should be turned off"; the inferred overhead explains why.
 
-### 6.2 Acceptance estimation
+### 6.2 How robust is the overhead result?
 
-vLLM's raw acceptance fraction (0.50 for both drafters) is well below the α that reproduces the measured acceptance lengths (0.65 EAGLE-3, 0.64 n-gram), confirming the bias in Section 3.1. Correcting it does not help a controller without overhead, because a higher α only pushes an already over-optimistic model toward longer speculation. In simulation, online acceptance tracking under drift produced no measurable goodput gain.
+**Bootstrap.** We resampled the runs inside every (split, γ, batch) cell 2,000 times, refit every policy and rescored it (`analysis_robustness.py`). Adding the overhead term lowers the worst-case shortfall of the same model in 100% of resamples for EAGLE-3 (both directions) and n-gram A→B, and in 91% for n-gram B→A. The *point* values are less certain than Table 2 suggests: with two runs per cell and ±10% noise at batch 1, the 95% intervals of the overhead-aware controllers reach 12 to 26% at the top, while the roofline controller's n-gram failure is tight (15.1–16.4% A→B). The comparison is robust; the exact 1.5% is not.
+
+**Extrapolation in batch size.** Fit on batch ≤ 16 (split A) and scored at batch 32 and 64 (split B), the overhead-aware controllers pick the best γ for n-gram (0.0% shortfall) where the roofline controller loses 15.7%. For EAGLE-3 every controller is within 1.5% at large batch, so this test does not separate them.
+
+**A second GPU.** On the midterm V100 grid (n-gram, one run per cell, synthetic prompts), leave-one-batch-out validation shows that the constant overhead term does *not* help: 15.5% worst case, against 14.0% for the best fixed γ. The inferred overhead there grows with batch size (for γ = 1, from about 10 ms at batch 1 to 47 ms at batch 64), so a constant term under-prices speculation at batch 32. Adding a batch-scaled term `c2·B·[γ > 0]` reduces the V100 worst case to 5.9% and leaves the A100 results unchanged or slightly better (n-gram B→A: 3.9% to 3.7%). We added this term after seeing the failure, so we treat it as exploratory.
+
+**Acceptance estimation.** vLLM's raw acceptance fraction (0.50 for both drafters) is well below the α that reproduces the measured acceptance lengths (0.65 EAGLE-3, 0.64 n-gram). Correcting it alone does not help, because a higher α pushes an over-optimistic model toward longer speculation.
 
 ### 6.3 What did not work, and corrections to our earlier results
 
@@ -172,15 +173,13 @@ vLLM's raw acceptance fraction (0.50 for both drafters) is well below the α tha
 
 **Chunk counting.** Our first serving run counted stream chunks as tokens, which made γ = 1 look slower than no speculation (17.1 vs 14.6 ms TPOT at 2 req/s); counting tokens gives 10.1 ms.
 
-**Model-free feedback.** Its seed-0 result looked competitive; the 100-seed replay shows it is not robust here (Section 5.4).
-
-**Simulation versus hardware.** The simulator got the qualitative shape right but assumed a free n-gram drafter and fixed acceptance, which made γ = 1 look universally safe. The V100 and A100 differ in precision, execution mode and prompts, so we make no claim that differences are due to the GPU.
+**Simulation versus hardware.** The simulator got the shape right but assumed a free n-gram drafter, which made γ = 1 look universally safe.
 
 ## 7 Conclusion, Discussion, and Limitations
 
 The best speculation length depends on load, and how much depends on the drafter. For n-gram on the A100 the answer flips from "speculate four tokens" to "do not speculate", and every fixed setting loses at least 10% somewhere. For EAGLE-3, γ = 2 works across loads, but its neighbors lose 14 to 17%. In both cases a cost-model controller fit on one prompt split stays within 1.5 to 3.9% of the per-load optimum on the other split, in both directions, *provided it includes the per-step cost of speculation*. That term, inferred from throughput, is what our midterm controller was missing; the acceptance model and its bias correction were not the problem. Under a TPOT SLO, speculation is required for tight SLOs and the best γ depends on the SLO as well as the load, so a goodput controller should include tail latency in its objective.
 
-**Limitations.** (1) γ is chosen per load level from offline measurements, not changed per step inside a running engine; vLLM 0.11.0 fixes `num_speculative_tokens` at engine construction, and our proposer patch did not land. (2) The serving study reports fixed-γ servers only; we did not run an adaptive server. (3) We did not re-implement SmartSpec or TurboSpec. (4) The overhead is inferred from throughput, not measured per component. (5) The raw serving file was not retained (Section 5.5). (6) One model per GPU, greedy decoding, 256-token outputs, Alpaca prompts.
+**Limitations.** (1) γ is chosen per load level from offline measurements, not changed per step inside a running engine; vLLM 0.11.0 fixes `num_speculative_tokens` at engine construction, and our proposer patch did not land. (2) The serving study reports fixed-γ servers only; we did not run an adaptive server. (3) We did not re-implement SmartSpec or TurboSpec. (4) The overhead is inferred from throughput, not measured per component, and on the V100 its constant form fails (Section 6.2). (5) The raw serving file was not retained (Section 5.5). (6) One model per GPU, greedy decoding, 256-token outputs, Alpaca prompts.
 
 **Future work.** Per-step γ in the vLLM proposer with the overhead-aware cost model as the decision rule; tail-aware goodput objectives; component-level timing of the overhead; a head-to-head comparison with TurboSpec.
 
