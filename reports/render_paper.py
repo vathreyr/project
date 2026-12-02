@@ -24,6 +24,7 @@ table { border-collapse:collapse; margin:.4em auto 1.0em; font-size:9.5pt; page-
 th,td { border:1px solid #999; padding:3px 8px; text-align:center; }
 p.cap { text-align:center; font-size:9.5pt; font-style:italic; margin:.2em 0 .4em; page-break-after:avoid; break-after:avoid; }
 figure { page-break-inside:avoid; break-inside:avoid; }
+h2, h3 { break-after:avoid; page-break-after:avoid; }
 figure img { max-width:80% !important; }
 figure { text-align:center; margin:1.0em 0; }
 figure img { max-width:88%; border:1px solid #ccc; }

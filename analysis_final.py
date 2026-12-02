@@ -162,40 +162,54 @@ def feedback(rows_A, gammas, batches, rounds=40, explore=2, eps=0.1, seed=0):
     return {B: max(gammas, key=lambda x: mu[B][x]) for B in batches}, 100 * got / orc
 
 
-def evaluate(method):
+REF = "reference: fit-split argmax"
+N_FB_SEEDS = 100
+
+
+def evaluate(method, fit="A", test="B"):
+    """Fit every learned policy on prompt split `fit`, score on split `test`."""
     rows = load_grid(method)
     if not rows:
         return None
     tm, tf, _ = calib()
     gammas = sorted({r["gamma"] for r in rows}); batches = sorted({r["batch"] for r in rows})
-    A = [r for r in rows if r["split"] == "A"]
-    Bm = agg(rows, "B")
+    F = [r for r in rows if r["split"] == fit]
+    Tm = agg(rows, test)
     allm = agg(rows)
-    oracle = {B: max(gammas, key=lambda g: Bm[(g, B)][0]) for B in batches}
+    oracle = {B: max(gammas, key=lambda g: Tm[(g, B)][0]) for B in batches}
     pols = {("no-spec" if g == 0 else f"static-g{g}"): {B: g for B in batches} for g in gammas}
-    fitted, info = fit_policies(A, gammas, batches, tm, tf)
+    fitted, info = fit_policies(F, gammas, batches, tm, tf)
     pols.update(fitted)
-    fb, learn_pct = feedback(A, gammas, batches)
+    fb, learn_pct = feedback(F, gammas, batches, seed=0)
     pols["feedback"] = fb
-    # A-oracle replayed on B = the best any policy fit on A could do
-    Am = agg(rows, "A")
-    pols["A-oracle (ceiling)"] = {B: max(gammas, key=lambda g: Am[(g, B)][0]) for B in batches}
+    # Reference policy: argmax on the fit split, applied to the test split.
+    # NOT an upper bound: a model-based policy can beat it when split noise
+    # misleads the per-cell argmax.
+    Fm = agg(rows, fit)
+    pols[REF] = {B: max(gammas, key=lambda g: Fm[(g, B)][0]) for B in batches}
 
     def shortfalls(choice):
-        return {B: 100 * (Bm[(oracle[B], B)][0] - Bm[(choice[B], B)][0]) / Bm[(oracle[B], B)][0]
+        return {B: 100 * (Tm[(oracle[B], B)][0] - Tm[(choice[B], B)][0]) / Tm[(oracle[B], B)][0]
                 for B in batches}
     res = {}
     for name, ch in pols.items():
-        s = shortfalls(ch)
-        res[name] = {"worst": max(s.values()), "mean": st.mean(s.values()), "choice": ch}
-    # noise floor: relative std of repeated measurements on B
-    rel = [Bm[k][1] / Bm[k][0] for k in Bm if Bm[k][0] > 0]
-    out = {"method": method, "gammas": gammas, "batches": batches, "oracle_B": oracle,
-           "policies": res, "fit_info": info, "feedback_learning_pct": learn_pct,
-           "noise_rel_std_pct": 100 * st.mean(rel), "thr_all": {f"{g},{b}": allm[(g, b)] for g, b in allm},
+        sf = shortfalls(ch)
+        res[name] = {"worst": max(sf.values()), "mean": st.mean(sf.values()), "choice": ch}
+    # feedback learner over many replay seeds (its result is seed-sensitive)
+    fbw = sorted(max(shortfalls(feedback(F, gammas, batches, seed=k)[0]).values())
+                 for k in range(N_FB_SEEDS))
+    fb_seeds = {"n": N_FB_SEEDS, "median": st.median(fbw), "min": fbw[0], "max": fbw[-1],
+                "p10": fbw[int(.1 * N_FB_SEEDS)], "p90": fbw[int(.9 * N_FB_SEEDS) - 1],
+                "frac_le_3pct": sum(x <= 3.0 for x in fbw) / N_FB_SEEDS}
+    rel = [Tm[k][1] / Tm[k][0] for k in Tm if Tm[k][0] > 0]
+    out = {"method": method, "fit": fit, "test": test, "gammas": gammas, "batches": batches,
+           "oracle_test": oracle, "policies": res, "fit_info": info,
+           "feedback_learning_pct": learn_pct, "feedback_seeds": fb_seeds,
+           "noise_rel_std_pct": 100 * st.mean(rel),
+           "thr_all": {f"{g},{b}": allm[(g, b)] for g, b in allm},
            "gain_vs_nospec": {B: 100 * (max(allm[(g, B)][0] for g in gammas) / allm[(0, B)][0] - 1)
                               for B in batches},
-           "per_pos": per_pos_curve(A)}
+           "per_pos": per_pos_curve(F)}
     return out
 
 
@@ -255,18 +269,53 @@ def plot_rel_pair(evs, path):
     fig.tight_layout(); fig.savefig(path, dpi=160); plt.close(fig)
 
 
+LABEL = {"no-spec": "no-spec", "static-g1": "static γ=1", "static-g2": "static γ=2",
+         "static-g3": "static γ=3", "static-g4": "static γ=4",
+         "cm-geometric": "roofline, raw α", "cm-corrected": "roofline, corrected α",
+         "abl: positional, no overhead": "roofline, positional E",
+         "abl: corrected + overhead": "corrected α + overhead",
+         "cm-positional": "positional E + overhead", "feedback": "feedback (seed 0)",
+         REF: "reference (fit argmax)"}
+
+
+def plot_ablation(evs_all, path):
+    """One change at a time, both split directions, both drafters."""
+    names = ["cm-corrected", "abl: positional, no overhead", "abl: corrected + overhead",
+             "cm-positional"]
+    colors = ["#b0b7c3", "#8a94a6", "#2f6fdd", "#1b4fa8"]
+    cases = [(e["method"], e["fit"], e["test"]) for e in evs_all]
+    fig, ax = plt.subplots(figsize=(8, 3.6))
+    w = 0.8 / len(names)
+    for j, n in enumerate(names):
+        vals = [e["policies"][n]["worst"] for e in evs_all]
+        bars = ax.bar(np.arange(len(cases)) + j * w, vals, w, color=colors[j], label=LABEL[n])
+        for b_, v in zip(bars, vals):
+            ax.text(b_.get_x() + b_.get_width() / 2, v + 0.3, f"{v:.1f}", ha="center", fontsize=7)
+    best_fixed = [min(e["policies"][k]["worst"] for k in e["policies"] if k.startswith("static") or k == "no-spec")
+                  for e in evs_all]
+    for i, v in enumerate(best_fixed):
+        ax.hlines(v, i - 0.05, i + 0.8 - 0.05, colors="k", linestyles=":", lw=1)
+    ax.set_xticks(np.arange(len(cases)) + w * (len(names) - 1) / 2)
+    ax.set_xticklabels([f"{NICE[m]}\nfit {f} → test {t}" for m, f, t in cases], fontsize=8)
+    ax.set_ylabel("held-out worst-case shortfall (%)")
+    ax.set_title("Adding the inferred overhead term is what fixes the controller (dotted: best fixed γ)", fontsize=9)
+    ax.legend(fontsize=7.5, ncol=2, loc="upper left"); ax.grid(axis="y", alpha=.3)
+    ax.set_ylim(0, max(e["policies"]["cm-corrected"]["worst"] for e in evs_all) * 1.25)
+    fig.tight_layout(); fig.savefig(path, dpi=200); plt.close(fig)
+
+
 def plot_shortfall(evs, path):
     names = ["no-spec"] + [n for n in evs[0]["policies"] if n.startswith("static")] + \
-            ["cm-geometric", "cm-corrected", "cm-positional", "feedback", "A-oracle (ceiling)"]
+            ["cm-geometric", "cm-corrected", "abl: corrected + overhead", "cm-positional", "feedback", REF]
     fig, ax = plt.subplots(figsize=(7, 3.6))
     w = 0.8 / len(evs)
     for i, ev in enumerate(evs):
         vals = [ev["policies"][n]["worst"] if n in ev["policies"] else np.nan for n in names]
         ax.bar(np.arange(len(names)) + i * w, vals, w, label=NICE[ev["method"]])
     ax.set_xticks(np.arange(len(names)) + w * (len(evs) - 1) / 2)
-    ax.set_xticklabels(names, rotation=30, ha="right", fontsize=8)
+    ax.set_xticklabels([LABEL.get(n, n) for n in names], rotation=30, ha="right", fontsize=8)
     ax.set_ylabel("worst-case shortfall on split B (%)")
-    ax.set_title("Held-out policy comparison (fit on A, scored on B)")
+    ax.set_title("Held-out policy comparison (fit on split A, scored on split B)")
     ax.legend(); ax.grid(axis="y", alpha=.3); fig.tight_layout(); fig.savefig(path, dpi=160)
     plt.close(fig)
 
@@ -319,20 +368,23 @@ def plot_serving(sv, path):
 
 def main():
     evs = [e for e in (evaluate("eagle"), evaluate("ngram")) if e]
-    for ev in evs:
-        plot_throughput(ev, os.path.join(RES, f"fig_thr_{ev['method']}.png"))
-        plot_relative(ev, os.path.join(RES, f"fig_rel_{ev['method']}.png"))
-        print(f"\n=== {ev['method']} === noise (rel std of repeats) {ev['noise_rel_std_pct']:.1f}%")
-        print("gain vs no-spec:", {b: f"{v:+.0f}%" for b, v in ev["gain_vs_nospec"].items()})
-        print("oracle(B):", ev["oracle_B"])
+    swapped = [e for e in (evaluate("eagle", "B", "A"), evaluate("ngram", "B", "A")) if e]
+    for ev in evs + swapped:
+        if ev["fit"] == "A":
+            plot_throughput(ev, os.path.join(RES, f"fig_thr_{ev['method']}.png"))
+            plot_relative(ev, os.path.join(RES, f"fig_rel_{ev['method']}.png"))
+        print(f"\n=== {ev['method']}  fit={ev['fit']} test={ev['test']} === "
+              f"noise {ev['noise_rel_std_pct']:.1f}%")
         print("fit info:", json.dumps(ev["fit_info"], default=float))
-        print("per-position acceptance (A):", [round(x, 3) for x in ev["per_pos"]])
-        print(f"feedback learning-phase throughput: {ev['feedback_learning_pct']:.1f}% of A-oracle")
+        fs = ev["feedback_seeds"]
+        print(f"feedback over {fs['n']} seeds: median {fs['median']:.2f}  range "
+              f"{fs['min']:.2f}-{fs['max']:.2f}  share<=3%: {fs['frac_le_3pct']:.2f}")
         for n, r in sorted(ev["policies"].items(), key=lambda x: x[1]["worst"]):
-            print(f"  {n:>20}: worst {r['worst']:5.1f}%  mean {r['mean']:5.1f}%  {r['choice']}")
+            print(f"  {n:>34}: worst {r['worst']:5.2f}%  mean {r['mean']:5.2f}%")
     if evs:
         plot_shortfall(evs, os.path.join(RES, "fig_shortfall.png"))
         plot_rel_pair(evs, os.path.join(RES, "fig_rel_pair.png"))
+        plot_ablation(sorted(evs + swapped, key=lambda e: (e["method"] != "eagle", e["fit"])), os.path.join(RES, "fig_ablation.png"))
     sv = serve_analysis()
     if sv:
         plot_serving(sv, os.path.join(RES, "fig_serving.png"))
@@ -340,7 +392,7 @@ def main():
         for slo in sv["slos"]:
             print(f"  SLO {slo} ms:", {lam: sv["best"][(slo, lam)] for lam in sv["rates"]})
         sv = {k: v for k, v in sv.items() if k != "best"}
-    json.dump({"evals": evs, "serve": sv}, open(os.path.join(RES, "summary.json"), "w"),
+    json.dump({"evals": evs, "evals_swapped": swapped, "serve": sv}, open(os.path.join(RES, "summary.json"), "w"),
               indent=1, default=lambda o: o if not isinstance(o, (np.floating,)) else float(o))
 
 

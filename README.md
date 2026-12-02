@@ -34,26 +34,35 @@ python3 -m venv .venv && .venv/bin/pip install numpy matplotlib
 cd project && ../.venv/bin/python run_experiments.py
 ```
 
-## Final results (see `reports/final_report.pdf`)
+## Final results (see `reports/final_report.pdf`; full tables in `results_final/RESULTS_TABLES.md`)
 
-**Simulation (5 seeds).** The throughput-optimal static gamma falls from 4 at
-batch 1 to 1 at batch 64. Under the Poisson goodput sweep the adaptive
-controller matches static gamma 1 and the oracle within noise and beats the
-longer static settings. It does not beat a well-chosen gamma 1.
+**Headline: the roofline controller was missing speculation overhead.** Policies
+are fit on one Alpaca prompt split and scored on a disjoint one, in both
+directions. Adding a 2-parameter per-step overhead term, *inferred from
+fit-split throughput*, cuts the bias-corrected controller's worst-case
+throughput shortfall from 15.7% to 1.5% (n-gram) and 8.6% to 1.7% (EAGLE-3);
+swapped splits: 16.6% to 3.7% and 10.0% to 2.9%. Changing the acceptance model
+instead changes nothing. The overhead is not timed per component.
 
-**A100, Qwen3-8B, vLLM 0.11.0, CUDA graphs, Alpaca prompts** (`hw/final_runs.py`,
-`analysis_final.py`, data in `results_final/`):
-- EAGLE-3 gain over no-spec: +62% at batch 1, +5% at batch 64.
-  n-gram: +14% at batch 1, -16% at batch 64.
-- Held-out evaluation (fit on prompt split A, scored on disjoint split B),
-  worst-case shortfall vs per-load optimum: n-gram, every static policy
-  10-17%, adaptive policies 2.0-2.8%. EAGLE-3: static gamma 2 and the
-  cost-model controller 1.5%.
-- Ablation: the pure roofline controller fails because it omits per-step
-  speculation overhead. A 2-parameter overhead term fit on split A fixes it.
+**A100, Qwen3-8B, vLLM 0.11.0, CUDA graphs:** EAGLE-3 gains +62% at batch 1 and
++5% at batch 64; n-gram +14% at batch 1, -16% at batch 64. For n-gram every
+fixed setting, including no speculation, is at least 10.1% short at some load.
 
-**V100, Qwen2.5-7B, n-gram** (`hw/step1-6`, `results_hw/`): calibration confirms
-memory-bound decode; n-gram +20% at batch 1, -5% at batch 64.
+**Feedback learner (model-free): not reliable at this sample size.** It
+resamples the two measured runs per (batch, gamma) cell. Seed 0 gives 2.0% on
+n-gram A->B, but over 100 replay seeds the median is 10.1% (range 1.1-10.1%),
+and every seed gives 9.8% B->A.
+
+**Reference policy** (fit-split argmax applied to the test split) is a
+baseline, not an upper bound: the overhead-aware controller beats it on n-gram
+(1.5% vs 2.0% A->B, 3.7% vs 9.8% B->A).
+
+**Serving (EAGLE-3, four fixed-gamma servers):** no-spec had zero measured
+goodput at every tested TPOT SLO of 14 ms or tighter; the goodput-optimal gamma
+depends on load and SLO. See `results_final/SERVING_PROVENANCE.md`.
+
+**Simulation (5 seeds):** adaptive matches static gamma 1 within noise under
+saturation; it does not beat it.
 
 **Superseded:** the pre-midterm A100 notebook (`psd_hw.py`,
 `colab_feedback_cell.py`) ran in eager mode on 6 synthetic prompts and scored
@@ -63,7 +72,8 @@ the feedback learner on its own training grid. Its numbers are not used.
 ```bash
 pip install vllm==0.11.0 transformers==4.57.1
 python hw/final_runs.py all          # calibration, grids, serving sweep (~1.5 h on A100-40GB)
-python analysis_final.py             # tables + figures into results_final/
+python hw/aggregate_serving.py results_final/serve_eagle.csv results_final/serve_eagle_summary.csv
+python analysis_final.py             # held-out evaluation (both directions), figures, summary.json
 ```
 
 ## Remaining work

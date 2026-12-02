@@ -58,10 +58,16 @@ def _stream_one(url, model, prompt, max_tokens, rec):
                     first = time.time()
                 chunks += 1
                 last = time.time()
-        rec["n_out"] = ntok or chunks
+        # No silent fallback to chunk counting: with speculative decoding a
+        # chunk can hold several tokens, which overstates TPOT. A response
+        # without a usage record is marked failed and excluded.
+        if not ntok:
+            rec["ok"] = False; rec["err"] = "no usage record"; rec["chunks"] = chunks
+            return
+        rec["n_out"] = ntok
         rec["chunks"] = chunks
-        rec["tpot"] = ((last - first) / (rec["n_out"] - 1)) if (first and rec["n_out"] > 1) else float("nan")
-        rec["ok"] = rec["n_out"] > 0
+        rec["tpot"] = ((last - first) / (ntok - 1)) if (first and ntok > 1) else float("nan")
+        rec["ok"] = True
     except Exception as e:
         rec["ok"] = False; rec["err"] = str(e)
 
@@ -214,7 +220,8 @@ def cmd_serve(a):
     out = os.path.join(RES, f"serve_{a.method}.csv")
     new = not os.path.exists(out)
     f = open(out, "a", newline="")
-    w = csv.DictWriter(f, fieldnames=["method", "gamma", "rate", "wall_s", "n_ok", "out_tokens", "tpots"])
+    w = csv.DictWriter(f, fieldnames=["method", "gamma", "rate", "wall_s", "n_ok", "n_fail",
+                                      "out_tokens", "tpots", "ntoks", "chunks"])
     if new:
         w.writeheader()
     try:
@@ -225,9 +232,14 @@ def cmd_serve(a):
             recs, wall = run(url, mc.target_model, prompts, arr, a.max_tokens)
             ok = [r for r in recs if r.get("ok")]
             tp = [r["tpot"] for r in ok if r["tpot"] == r["tpot"]]
+            if len(ok) < len(recs):
+                print(f"WARNING: {len(recs) - len(ok)} requests failed or lacked a usage record", flush=True)
             w.writerow({"method": a.method, "gamma": a.gamma, "rate": lam, "wall_s": round(wall, 3),
-                        "n_ok": len(ok), "out_tokens": sum(r["n_out"] for r in ok),
-                        "tpots": ";".join(f"{t:.5f}" for t in tp)}); f.flush()
+                        "n_ok": len(ok), "n_fail": len(recs) - len(ok),
+                        "out_tokens": sum(r["n_out"] for r in ok),
+                        "tpots": ";".join(f"{r['tpot']:.6f}" for r in ok),
+                        "ntoks": ";".join(str(r["n_out"]) for r in ok),
+                        "chunks": ";".join(str(r["chunks"]) for r in ok)}); f.flush()
             print(f"g{a.gamma} lam={lam} wall={wall:.1f}s ok={len(ok)} "
                   f"p50={percentile(tp,50)*1e3:.1f}ms p99={percentile(tp,99)*1e3:.1f}ms", flush=True)
     finally:
