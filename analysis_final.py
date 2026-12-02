@@ -31,7 +31,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-RES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results_final")
+RES = os.environ.get("RESULTS_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "results_final")
 NICE = {"eagle": "EAGLE-3", "ngram": "n-gram"}
 
 
@@ -65,7 +65,8 @@ def agg(rows, split=None):
 
 
 def calib():
-    c = json.load(open(os.path.join(RES, "calibration_a100.json")))
+    import glob
+    c = json.load(open(sorted(glob.glob(os.path.join(RES, "calibration_*.json")))[0]))
     return c["t_mem_target"], max(c["t_flop_target"], 0.0), c
 
 
