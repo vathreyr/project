@@ -1,0 +1,101 @@
+<div style="width: 3456px; height: 4032px; box-sizing: border-box; padding: 96px 104px 80px; background: #ffffff; color: #16181d; font-family: Inter, 'Helvetica Neue', Arial, sans-serif; display: flex; flex-direction: column; gap: 56px">
+
+<header style="display: flex; justify-content: space-between; align-items: flex-end; gap: 64px; padding-bottom: 40px; border-bottom: 10px solid #1b4fa8">
+<div style="display: flex; flex-direction: column; gap: 24px">
+<h1 style="margin: 0; font-size: 124px; line-height: 1.04; font-weight: 800; letter-spacing: -2px; max-width: 2700px">Goodput-Aware Adaptive Speculative Decoding for Batched LLM Serving</h1>
+<p style="margin: 0; font-size: 50px; color: #3b3f48">Vaishnavi Athrey Ramesh · Aritra Raychaudhuri · Carnegie Mellon University · 11-868, Fall 2026</p>
+</div>
+<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 14px; font-size: 38px; color: #3b3f48; text-align: right; flex-shrink: 0">
+<span>vLLM 0.11.0 · A100-40GB · Qwen3-8B</span>
+<span>Drafters: n-gram, EAGLE-3</span>
+<span style="color: #1b4fa8; font-weight: 600">github.com/vathreyr/project</span>
+</div>
+</header>
+
+<section style="display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 72px">
+<div style="display: flex; flex-direction: column; gap: 24px">
+<p style="margin: 0; font-size: 34px; font-weight: 700; letter-spacing: 3px; color: #1b4fa8">MAIN RESULT</p>
+<h2 style="margin: 0; font-size: 76px; line-height: 1.1; font-weight: 800">A roofline controller picks γ badly because it ignores the per-step cost of speculating</h2>
+<img src="@@IMG_ABLATION@@" alt="Held-out worst-case shortfall of four controller variants in four cases" style="width: 100%; height: auto; display: block">
+<p style="margin: 0; font-size: 34px; color: #3b3f48; line-height: 1.4">Held-out worst-case throughput shortfall vs. the test split's best γ per batch size (1–64). One change at a time. Grey: roofline cost model with two acceptance models. Blue: the same plus a 2-parameter overhead term inferred from fit-split throughput. Dotted: best fixed γ, including no speculation.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 36px; padding-top: 88px">
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 36px 40px; background: #eef3fc; border-radius: 20px">
+<span style="font-size: 36px; font-weight: 600; color: #3b3f48">n-gram, fit A → test B</span>
+<span style="font-size: 104px; font-weight: 800; color: #1b4fa8; line-height: 1.05">15.7% → 1.5%</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 36px 40px; background: #eef3fc; border-radius: 20px">
+<span style="font-size: 36px; font-weight: 600; color: #3b3f48">EAGLE-3, fit A → test B</span>
+<span style="font-size: 104px; font-weight: 800; color: #1b4fa8; line-height: 1.05">8.6% → 1.7%</span>
+</div>
+<p style="margin: 0; font-size: 40px; line-height: 1.4">Splits swapped: <b>16.6% → 3.7%</b> (n-gram), <b>10.0% → 2.9%</b> (EAGLE-3).</p>
+<p style="margin: 0; font-size: 40px; line-height: 1.4">Swapping geometric for measured per-position acceptance, without overhead: <b>no change</b>.</p>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<span style="font-size: 40px; font-weight: 700">Inferred overhead (ms), fit on A / B</span>
+<span style="font-size: 40px">EAGLE-3: 1.6 + 2.4γ  /  1.9 + 2.2γ</span>
+<span style="font-size: 40px">n-gram: 6.3 + 3.9γ  /  6.9 + 3.0γ</span>
+<span style="font-size: 34px; color: #3b3f48; line-height: 1.4">Stable across splits. n-gram's fixed term alone is ~45% of a 14 ms decode step. Inferred from throughput, not timed per component.</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<span style="font-size: 40px; font-weight: 700">How robust?</span>
+<span style="font-size: 36px; line-height: 1.4">Overhead beats no-overhead in ≥ 91% of 2,000 bootstrap resamples. Fit on batch ≤ 16, it picks perfectly at 32–64 (n-gram). On a V100 the overhead also grows with batch; a batch-scaled term is needed there (exploratory).</span>
+</div>
+</div>
+</section>
+
+<section style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px">
+<div style="display: flex; flex-direction: column; gap: 22px">
+<h2 style="margin: 0; font-size: 60px; font-weight: 800">RQ1 · Speculation's value collapses with load</h2>
+<img src="@@IMG_SPEEDUP@@" alt="Throughput of each gamma relative to no speculation versus batch size" style="width: 100%; height: auto; display: block">
+<ul style="margin: 0; padding-left: 48px; font-size: 40px; line-height: 1.45; display: flex; flex-direction: column; gap: 10px">
+<li>EAGLE-3: +62% at batch 1, +5% at batch 64; γ = 4 becomes a 12% loss.</li>
+<li>n-gram: +14% at batch 1, −16% at batch 64. Best γ flips from 4 to off, so every fixed setting is ≥ 10.1% short somewhere.</li>
+</ul>
+</div>
+<div style="display: flex; flex-direction: column; gap: 22px">
+<h2 style="margin: 0; font-size: 60px; font-weight: 800">RQ4 · Goodput under a TPOT SLO (EAGLE-3)</h2>
+<img src="@@IMG_SERVING@@" alt="TPOT and goodput versus arrival rate for four fixed gamma servers" style="width: 100%; height: auto; display: block">
+<ul style="margin: 0; padding-left: 48px; font-size: 40px; line-height: 1.45; display: flex; flex-direction: column; gap: 10px">
+<li>No speculation: zero measured goodput at every tested SLO ≤ 14 ms.</li>
+<li>Best γ depends on load and SLO: at 12 ms, γ = 2 at 8–12 req/s and γ = 3 at 16; at 16 ms and 16 req/s, γ = 1 wins on its tighter tail.</li>
+</ul>
+</div>
+</section>
+
+<section style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 72px; flex-grow: 1">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<h2 style="margin: 0; font-size: 56px; font-weight: 800">Method</h2>
+<p style="margin: 0; font-size: 38px; line-height: 1.45">Roofline: t(B,γ) = t<sub>mem</sub> + t<sub>flop</sub>·B·(γ+1), drafter assumed free. Calibrated on A100: 14.0 ms + 0.063 ms/token (R² 0.998).</p>
+<p style="margin: 0; font-size: 38px; line-height: 1.45">Overhead: fit observed step time − roofline ≈ c<sub>0</sub>·[γ&gt;0] + c<sub>1</sub>·γ on the fit split only. Controller picks argmax E[γ] / t(B,γ).</p>
+<p style="margin: 0; font-size: 38px; line-height: 1.45">Protocol: 2,000 Alpaca prompts in disjoint splits A and B; γ 0–4 × batch 1–64, 4 runs per cell, CUDA graphs. Fit on one split, score on the other, both directions.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 20px">
+<h2 style="margin: 0; font-size: 56px; font-weight: 800">RQ2 · Held-out worst case (%)</h2>
+<table style="border-collapse: collapse; font-size: 36px; width: 100%">
+<thead><tr style="border-bottom: 3px solid #16181d"><th style="text-align: left; padding: 10px 0">Policy</th><th style="text-align: right; padding: 10px 0">EAGLE-3</th><th style="text-align: right; padding: 10px 0">n-gram</th></tr></thead>
+<tbody>
+<tr style="border-bottom: 1px solid #c9ccd3"><td style="padding: 10px 0">best fixed γ</td><td style="text-align: right">1.5 / 2.6</td><td style="text-align: right">10.1 / 16.3</td></tr>
+<tr style="border-bottom: 1px solid #c9ccd3"><td style="padding: 10px 0">roofline (midterm)</td><td style="text-align: right">8.6 / 10.0</td><td style="text-align: right">16.6 / 17.2</td></tr>
+<tr style="border-bottom: 1px solid #c9ccd3; color: #1b4fa8; font-weight: 700"><td style="padding: 10px 0">+ inferred overhead</td><td style="text-align: right">1.7 / 2.9</td><td style="text-align: right">1.5 / 3.7</td></tr>
+<tr style="border-bottom: 1px solid #c9ccd3"><td style="padding: 10px 0">feedback, median of 100 seeds</td><td style="text-align: right">1.4 / 2.5</td><td style="text-align: right">10.1 / 9.8</td></tr>
+<tr><td style="padding: 10px 0">reference (fit-split argmax)</td><td style="text-align: right">1.4 / 2.5</td><td style="text-align: right">2.0 / 9.8</td></tr>
+</tbody>
+</table>
+<p style="margin: 0; font-size: 32px; color: #3b3f48; line-height: 1.4">A→B / B→A. The reference is a baseline, not a bound: the overhead model beats it on n-gram. The model-free learner is seed-sensitive with 2 runs per cell.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 20px">
+<h2 style="margin: 0; font-size: 56px; font-weight: 800">Lessons and limits</h2>
+<ul style="margin: 0; padding-left: 48px; font-size: 38px; line-height: 1.45; display: flex; flex-direction: column; gap: 12px">
+<li>Our pre-midterm A100 gains (+110% / +68%) were inflated by eager mode, synthetic prompts and scoring a learner on its training data.</li>
+<li>Count tokens, not stream chunks, when timing speculative serving.</li>
+<li>γ chosen per load level offline, not per step in vLLM. No SmartSpec/TurboSpec head-to-head.</li>
+</ul>
+</div>
+</section>
+
+<footer style="display: flex; justify-content: space-between; gap: 48px; padding-top: 24px; border-top: 3px solid #c9ccd3; font-size: 28px; color: #3b3f48">
+<span>Closest work: SmartSpec / TurboSpec (Liu et al., arXiv:2406.14066). EAGLE-3 (Li et al., 2025). vLLM (Kwon et al., SOSP 2023).</span>
+<span>Data, code and report: github.com/vathreyr/project</span>
+</footer>
+
+</div>

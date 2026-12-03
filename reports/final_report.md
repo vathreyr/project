@@ -84,13 +84,13 @@ t_macro = lambda B, g: t_mem + c_base + t_flop*B*(g+1) + c0*(g > 0) + c1*g
 
 **Serving client.** TPOT is `(t_last − t_first) / (n_tokens − 1)`, where `n_tokens` comes from the server's usage record (`stream_options.include_usage`). With speculation a streamed chunk can carry several tokens, so counting chunks overstates TPOT. A response without a usage record is now marked failed rather than falling back to chunk counts.
 
-**Engine settings.** vLLM 0.11.0 (V1 engine), transformers 4.57.1. A100: bf16, FlashAttention, CUDA graphs, `max_num_seqs = 64`, greedy decoding, 256 output tokens, one fresh process per γ. V100: fp16, Triton attention, `enforce_eager`.
+**Engine settings.** vLLM 0.11.0 (V1 engine). A100 runs: transformers 4.57.1, pinned because Colab's preinstalled version broke vLLM 0.11.0's tokenizer; V100 runs: transformers 4.57.6 (`hw/setup_psc.sh`). A100: bf16, FlashAttention, CUDA graphs, `max_num_seqs = 64`, greedy decoding, 256 output tokens, one fresh process per γ. V100: fp16, Triton attention, `enforce_eager`.
 
 ## 5 Experiments
 
 ### 5.1 Setup
 
-The A100 study uses an A100-SXM4-40GB (Colab), Qwen3-8B, n-gram (prompt lookup 2–5) and EAGLE-3 (RedHatAI head), γ ∈ {0, …, 4}, and batch sizes 1, 2, 4, 8, 16, 32 and 64. The V100 study (midterm) uses a V100-32GB, Qwen2.5-7B, n-gram only, six synthetic prompts and single runs, so we use it only qualitatively. Plain-decode calibration on the A100 gives t_mem = 14.0 ms and t_flop = 0.063 ms per token (R² = 0.998); the V100 gives 22.9 ms and 0.145 ms (R² = 0.94). The simulator setup is unchanged from the midterm (1,500 requests, lognormal output lengths with mean 220, acceptance 0.72 ± 0.12, 5 seeds).
+The A100 study uses an A100-SXM4-40GB (Colab), Qwen3-8B, n-gram (prompt lookup 2–5) and EAGLE-3 (RedHatAI head), γ ∈ {0, …, 4}, and batch sizes 1, 2, 4, 8, 16, 32 and 64. The V100 study (midterm) uses a V100-32GB, Qwen2.5-7B, n-gram only, six synthetic prompts and single runs, so we use it only qualitatively. Plain-decode calibration on the A100 gives t_mem = 14.0 ms and t_flop = 0.063 ms per token (R² = 0.998); the V100 gives 22.9 ms and 0.145 ms (R² = 0.94). The simulator setup is unchanged from the midterm (1,500 requests, lognormal output lengths with median 220 and σ = 0.5, so mean ≈ 249; acceptance 0.72 ± 0.12; 5 seeds).
 
 ### 5.2 Simulation
 
@@ -169,7 +169,7 @@ The inferred terms are stable across splits: `c0 + c1·γ` = 1.6 + 2.4γ ms (A) 
 
 ### 6.3 What did not work, and corrections to our earlier results
 
-**Pre-midterm A100 numbers.** Our earlier notebook reported EAGLE-3 gains of +110% at batch 1 and +68% at batch 64, n-gram helping at every load, and 0.0% shortfall for the feedback learner. The rerun gives +62% and +5%, n-gram −16% at batch 64, and a seed-sensitive learner. The causes were `enforce_eager` (which nearly doubled the per-step floor, 26.8 vs 14.0 ms, so speculation was amortizing launch overhead), six repetitive synthetic prompts that inflated prompt-lookup acceptance, and scoring the learner on its own training grid.
+**Pre-midterm A100 numbers.** Our earlier draft (`reports/final_report.md` at commit `da54d5b`) reported EAGLE-3 gains of +110% at batch 1 and +68% at batch 64, n-gram helping at every load, and 0.0% shortfall for the feedback learner. The rerun gives +62% and +5%, n-gram −16% at batch 64, and a seed-sensitive learner. The causes were `enforce_eager` (which nearly doubled the per-step floor, 26.8 vs 14.0 ms, so speculation was amortizing launch overhead), six repetitive synthetic prompts that inflated prompt-lookup acceptance, and scoring the learner on its own training grid.
 
 **Chunk counting.** Our first serving run counted stream chunks as tokens, which made γ = 1 look slower than no speculation (17.1 vs 14.6 ms TPOT at 2 req/s); counting tokens gives 10.1 ms.
 

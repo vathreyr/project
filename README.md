@@ -70,7 +70,7 @@ the feedback learner on its own training grid. Its numbers are not used.
 
 ## Reproduce the A100 study
 ```bash
-pip install vllm==0.11.0 transformers==4.57.1
+pip install vllm==0.11.0 transformers==4.57.1   # A100 runs; the V100 runs used 4.57.6 (hw/setup_psc.sh)
 python hw/final_runs.py all          # calibration, grids, serving sweep (~1.5 h on A100-40GB)
 python hw/aggregate_serving.py results_final/serve_eagle.csv results_final/serve_eagle_summary.csv
 python analysis_final.py             # held-out evaluation (both directions), figures, summary.json
