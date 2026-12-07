@@ -74,7 +74,19 @@ pip install vllm==0.11.0 transformers==4.57.1   # A100 runs; the V100 runs used 
 python hw/final_runs.py all          # calibration, grids, serving sweep (~1.5 h on A100-40GB)
 python hw/aggregate_serving.py results_final/serve_eagle.csv results_final/serve_eagle_summary.csv
 python analysis_final.py             # held-out evaluation (both directions), figures, summary.json
+python analysis_robustness.py        # bootstrap CIs, batch extrapolation, V100 + batch-scaled overhead
 ```
+
+### What reproduces, and from what
+All **throughput** analyses reproduce offline from the retained per-(split, γ,
+batch) grids (`results_final/grid_*.csv`, `results_hw/step4_grid.csv`):
+`analysis_final.py` and `analysis_robustness.py` regenerate every table, figure,
+bootstrap CI and the exploratory batch-scaled overhead result from those files
+alone, no GPU needed. The **serving** results, however, reproduce only from the
+retained *aggregate* `results_final/serve_eagle_summary.csv`; the raw
+per-request serving log was not retained (Section 5.5), so reproducing the
+serving sweep from scratch requires collecting new GPU measurements with
+`hw/final_runs.py`.
 
 ## Remaining work
 - Per-step gamma inside the vLLM proposer (Tier 2 in `vllm_integration.py`).
