@@ -90,3 +90,72 @@ class AdaptiveSpecDecodeMixin:
         if gamma <= 0 or num_drafted <= 0:
             return
         self._ctrl.observe(num_accepted / num_drafted, gamma)
+
+
+# ---------------------------------------------------------------------------
+# TIER 2, concrete: a reference monkeypatch of the V1 n-gram proposer.
+#
+# This is the per-step adaptive implementation in code form. It is a REFERENCE
+# that has NOT been validated on a GPU: vLLM 0.11.0 fixes num_speculative_tokens
+# at engine construction, so making gamma vary per step requires overriding the
+# proposer's output length live, and the exact attribute names below
+# (`k`/`num_speculative_tokens`, `propose`) must be checked against the
+# installed vLLM build before use. We keep it separate from the Tier-1 path that
+# produced every reported number, and we validate the policy itself in
+# simulation (sim_adaptive_serving.py) rather than claim a measured online run.
+# ---------------------------------------------------------------------------
+def install_adaptive_ngram_proposer(llm, gamma_max: int = 4,
+                                     candidate_gammas=(1, 2, 3, 4)):
+    """Wrap the running engine's V1 n-gram proposer so the number of proposed
+    tokens is chosen per step by the overhead-aware controller and the realized
+    acceptance is fed back. Returns the controller for inspection.
+
+    `llm` is a vllm.LLM. Call once after construction. No-op-safe: if the
+    proposer cannot be located (API drift) it raises, rather than silently
+    running a fixed gamma.
+    """
+    from controller import AdaptiveController  # local import: GPU-only path
+
+    ctrl = AdaptiveController(HardwareModel.load_calibrated(), gamma_max=gamma_max)
+
+    # Locate the proposer object on the V1 engine. Path is version-sensitive.
+    try:
+        worker = llm.llm_engine.engine_core.engine_core.model_executor.driver_worker
+        proposer = worker.model_runner.drafter            # NgramProposer / EagleProposer
+    except AttributeError as e:
+        raise RuntimeError("could not reach the V1 proposer; check vLLM version "
+                           "and attribute path before using Tier 2") from e
+
+    orig_propose = proposer.propose
+
+    def propose(*args, **kwargs):
+        # running batch size = number of sequences the scheduler passed this step
+        running = kwargs.get("num_seqs") or _infer_batch(args)
+        g = controller_gamma_for_batch(
+            HardwareModel.load_calibrated(), int(running), ctrl.alpha_hat,
+            list(candidate_gammas))
+        _set_proposal_len(proposer, g)
+        proposer._adaptive_last_gamma = g
+        return orig_propose(*args, **kwargs)
+
+    proposer.propose = propose
+    # feedback is wired by the caller from the sampler's accepted/drafted counts:
+    #   ctrl.observe(num_accepted / num_drafted, proposer._adaptive_last_gamma)
+    proposer._adaptive_ctrl = ctrl
+    return ctrl
+
+
+def _infer_batch(args):
+    for a in args:
+        n = getattr(a, "num_reqs", None) or getattr(a, "num_seqs", None)
+        if n:
+            return n
+    return 1
+
+
+def _set_proposal_len(proposer, g: int) -> None:
+    for attr in ("k", "num_speculative_tokens", "num_spec_tokens"):
+        if hasattr(proposer, attr):
+            setattr(proposer, attr, int(g))
+            return
+    raise RuntimeError("no settable proposal-length attribute on the proposer")

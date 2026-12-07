@@ -75,7 +75,16 @@ python hw/final_runs.py all          # calibration, grids, serving sweep (~1.5 h
 python hw/aggregate_serving.py results_final/serve_eagle.csv results_final/serve_eagle_summary.csv
 python analysis_final.py             # held-out evaluation (both directions), figures, summary.json
 python analysis_robustness.py        # bootstrap CIs, batch extrapolation, V100 + batch-scaled overhead
+python sim_adaptive_serving.py       # end-to-end adaptive serving in the calibrated simulator (CPU)
 ```
+
+`sim_adaptive_serving.py` is a CPU-only end-to-end serving experiment: it puts
+the measured A100 n-gram per-step overhead into the simulator's true timing and
+compares the overhead-aware online controller against a SmartSpec-style
+roofline-belief controller, static γ, and a per-step oracle (Section 6.4). The
+overhead-aware controller tracks the oracle (within 0.0% goodput); the
+roofline-belief controller over-speculates and is up to 11.4% short. It is a
+simulation, not a GPU run and not the authors' SmartSpec/TurboSpec code.
 
 ### What reproduces, and from what
 All **throughput** analyses reproduce offline from the retained per-(split, γ,

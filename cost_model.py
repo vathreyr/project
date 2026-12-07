@@ -38,6 +38,15 @@ class HardwareModel:
     t_mem_draft: float = 1.3e-3
     t_flop_draft: float = 0.012e-3
 
+    # --- fixed per-step speculation overhead (the report's main finding) ---
+    # The roofline terms above omit the fixed per-step cost of speculating
+    # (drafter forward passes, CPU-side proposal, host-device sync). On the A100
+    # we measured it as c0_spec*[gamma>0] + c1_spec*gamma (Sec 6.1). It defaults
+    # to 0, so the plain roofline model and every midterm result are unchanged;
+    # set it to the measured values to make the controller overhead-aware.
+    c0_spec: float = 0.0
+    c1_spec: float = 0.0
+
     def target_pass_seconds(self, n_tokens: int) -> float:
         """Latency of ONE target verification pass over n_tokens positions."""
         return self.t_mem_target + self.t_flop_target * n_tokens
@@ -57,7 +66,8 @@ class HardwareModel:
         """
         draft = gamma * self.draft_step_seconds(batch)
         verify = self.target_pass_seconds(batch * (gamma + 1))
-        return draft + verify
+        overhead = (self.c0_spec + self.c1_spec * gamma) if gamma > 0 else 0.0
+        return draft + verify + overhead
 
     @classmethod
     def load_calibrated(cls, path: str | None = None) -> "HardwareModel":
