@@ -188,7 +188,7 @@ The best speculation length depends on load, and how much depends on the drafter
 | Member | Contributions |
 |---|---|
 | Vaishnavi Athrey Ramesh | Roofline cost model (`cost_model.py`); `AdaptiveController` and observed-trial estimator (`controller.py`); vLLM integration design (`vllm_integration.py`); V100 setup, calibration, grid and policy comparison (`hw/setup_psc.sh`, `hw/step1`–`step6`); initial A100/EAGLE-3 notebook (`psd_hw.py`, `colab_feedback_cell.py`). |
-| Aritra Raychaudhuri | Discrete-event simulator and e2e goodput metric (`simulator.py`); batch-only ablation and E1–E3 (`run_experiments.py`); A100 runs with disjoint prompt splits, per-position acceptance and the serving sweep (`hw/final_runs.py`, `hw/aggregate_serving.py`); held-out evaluation, overhead ablation and feedback replay (`analysis_final.py`); final report, presentation and poster. |
+| Aritra Raychaudhuri | Discrete-event simulator and e2e goodput metric (`simulator.py`); batch-only ablation and E1–E3 (`run_experiments.py`); A100 runs with disjoint prompt splits, per-position acceptance and the serving sweep (`hw/final_runs.py`, `hw/aggregate_serving.py`); held-out evaluation, overhead ablation and feedback replay (`analysis_final.py`); final report and poster. |
 
 ## References
 
