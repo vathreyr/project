@@ -60,8 +60,11 @@ def build(name):
         if len(pr) >= 3:
             cells += f'<td><span class="nm">{pr[0]}</span><br><span class="af">{pr[1]}</span><br><span class="em">{pr[2]}</span></td>'
     head = f'<div class="title">{title}</div><table class="authors"><tr>{cells}</tr></table>'
+    # final_report fits 8 A4 pages at this density in Chrome print-to-pdf; the
+    # slight zoom keeps it there (Blink honours `zoom`). Midterm is left at 1.0.
+    bstyle = ' style="zoom:0.94"' if name == "final_report" else ""
     open(os.path.join(HERE, f"{name}.html"), "w").write(
-        f"<!doctype html><html><head><meta charset='utf-8'>{CSS}</head><body>{head}{body}</body></html>")
+        f"<!doctype html><html><head><meta charset='utf-8'>{CSS}</head><body{bstyle}>{head}{body}</body></html>")
     print("built", name)
 
 if __name__ == "__main__":
